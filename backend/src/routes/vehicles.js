@@ -1253,7 +1253,7 @@ router.get('/stock-detail/:id', requireAdmin, async (req, res) => {
 
 // Atualiza um campo editavel de um veiculo no estoque.
 // Whitelist de campos pra segurança (não deixa editar id, vdp_id, etc).
-const EDITABLE_FIELDS = new Set(['km', 'sell_price', 'color', 'plate', 'status', 'notes', 'city', 'fuel', 'transmission']);
+const EDITABLE_FIELDS = new Set(['km', 'sell_price', 'color', 'plate', 'status', 'notes', 'city', 'fuel', 'transmission', 'price', 'sale_price', 'fipe_price', 'brand', 'model', 'version', 'year']);
 router.post('/stock-update-field', requireAdmin, async (req, res) => {
   try {
     const { pool } = require('../services/db');
@@ -1262,7 +1262,7 @@ router.post('/stock-update-field', requireAdmin, async (req, res) => {
     if (!EDITABLE_FIELDS.has(field)) return res.status(400).json({ success: false, error: 'Campo não editável: ' + field });
 
     let parsed = value;
-    if (field === 'km' || field === 'sell_price') parsed = parseFloat(value) || 0;
+    if (['km', 'sell_price', 'price', 'sale_price', 'fipe_price'].includes(field)) parsed = parseFloat(value) || 0;
 
     await pool.query(`UPDATE purchases SET ${field} = $1 WHERE id = $2`, [parsed, parseInt(vehicleId)]);
     res.json({ success: true });
