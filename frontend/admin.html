@@ -934,6 +934,7 @@
                 <div class="card"><div class="card-icon orange"><i class="fas fa-arrow-down"></i></div><div class="card-value" id="cx-out" style="color:#ff7675">R$ 0</div><div class="card-label">Saiu</div></div>
                 <div class="card"><div class="card-icon purple"><i class="fas fa-scale-balanced"></i></div><div class="card-value" id="cx-net" style="color:#a29bfe">R$ 0</div><div class="card-label">Saldo</div></div>
             </div>
+            <div id="cx-byresp" style="margin-bottom:16px"></div>
             <div class="table-wrap" style="margin-bottom:20px">
                 <div class="table-header"><h3>Novo lançamento</h3></div>
                 <div style="padding:16px;display:grid;gap:12px">
@@ -952,6 +953,9 @@
                         <div><label style="font-size:0.75rem;color:#8892b0;display:block;margin-bottom:4px">Ligar a um carro (opcional)</label>
                             <select id="cx-vehicle" style="width:100%;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.1);color:#fff;padding:10px;border-radius:8px"><option value="">— nenhum —</option></select></div>
                     </div>
+                    <div><label style="font-size:0.75rem;color:#8892b0;display:block;margin-bottom:4px">Responsável (de quem é esse dinheiro)</label>
+                        <input id="cx-resp" list="cx-resp-list" placeholder="Ex: Lucas (investimento) / Wasley (despesas)" style="width:100%;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.1);color:#fff;padding:10px;border-radius:8px">
+                        <datalist id="cx-resp-list"><option value="Lucas"></option><option value="Wasley"></option><option value="Operação"></option></datalist></div>
                     <div id="cx-msg" style="font-size:0.8rem;color:#ff7675;min-height:16px"></div>
                     <button class="btn btn-primary" onclick="addCashMovement()" style="padding:12px;font-weight:700"><i class="fas fa-plus"></i> Lançar</button>
                 </div>
@@ -1466,6 +1470,21 @@ function loadCashMovements() {
         document.getElementById('cx-in').textContent = fmt(j.totalIn||0);
         document.getElementById('cx-out').textContent = fmt(j.totalOut||0);
         document.getElementById('cx-net').textContent = fmt(j.net||0);
+        // Saldo por responsável (ex: Lucas x Wasley)
+        var brEl = document.getElementById('cx-byresp');
+        if (brEl) {
+            var br = j.byResponsible || {};
+            var keys = Object.keys(br);
+            if (keys.length) {
+                var bh = '<div style="font-size:0.72rem;color:#8892b0;margin-bottom:6px">Saldo por responsável</div><div style="display:flex;gap:10px;flex-wrap:wrap">';
+                keys.forEach(function(k){
+                    var n = br[k].net||0;
+                    bh += '<span style="background:rgba(0,0,0,0.25);border-radius:8px;padding:8px 12px;font-size:0.82rem"><b style="color:#e0e3f0">'+k+'</b>: <b style="color:'+(n>=0?'#00b894':'#ff7675')+'">'+fmt(n)+'</b> <span style="color:#8892b0">(+'+fmt(br[k].in||0)+' / -'+fmt(br[k].out||0)+')</span></span>';
+                });
+                bh += '</div>';
+                brEl.innerHTML = bh;
+            } else brEl.innerHTML = '';
+        }
         var list = j.data||[];
         if(!list.length){ el.innerHTML='<p style="color:#8892b0;text-align:center;padding:20px">Nenhum lançamento ainda. Use o formulário acima pra registrar entradas/saídas avulsas.</p>'; return; }
         var html='';
@@ -1473,7 +1492,7 @@ function loadCashMovements() {
             var isIn = m.direction==='in'; var amt = parseFloat(m.amount)||0;
             html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid rgba(255,255,255,0.05);padding:10px 4px">'
                 + '<div><div style="color:#e0e3f0;font-size:0.88rem">'+(m.description||'(sem descrição)')+'</div>'
-                + '<div style="font-size:0.72rem;color:#8892b0">'+(m.mov_date?formatDateBr(m.mov_date):'')+(m.vehicle_name?(' · '+m.vehicle_name):'')+(m.source==='troca'?' · troca':'')+'</div></div>'
+                + '<div style="font-size:0.72rem;color:#8892b0">'+(m.mov_date?formatDateBr(m.mov_date):'')+(m.responsible?(' · <b style="color:#a29bfe">'+m.responsible+'</b>'):'')+(m.vehicle_name?(' · '+m.vehicle_name):'')+(m.source==='troca'?' · troca':'')+'</div></div>'
                 + '<div style="display:flex;align-items:center;gap:10px">'
                 + '<b style="color:'+(isIn?'#00b894':'#ff7675')+';white-space:nowrap">'+(isIn?'+ ':'- ')+fmt(amt)+'</b>'
                 + '<button onclick="deleteCashMovement('+m.id+')" title="Apagar" style="background:rgba(255,118,117,0.13);color:#ff7675;border:none;border-radius:6px;padding:5px 9px;cursor:pointer;font-size:0.7rem">×</button>'
@@ -1491,12 +1510,13 @@ function addCashMovement(){
         amount: amt,
         description: document.getElementById('cx-desc').value||'',
         date: document.getElementById('cx-date').value||null,
-        vehicleId: document.getElementById('cx-vehicle').value||null
+        vehicleId: document.getElementById('cx-vehicle').value||null,
+        responsible: document.getElementById('cx-resp').value||''
     };
     msg.style.color='#8892b0'; msg.textContent='Lançando...';
     fetch('/api/cash-movements',{method:'POST',headers:mkAuthHeaders(),body:JSON.stringify(body)}).then(function(r){return r.json();}).then(function(j){
         if(!j.success){ msg.style.color='#ff7675'; msg.textContent='Erro: '+(j.error||''); return; }
-        document.getElementById('cx-amount').value=''; document.getElementById('cx-desc').value=''; msg.textContent='';
+        document.getElementById('cx-amount').value=''; document.getElementById('cx-desc').value=''; document.getElementById('cx-resp').value=''; msg.textContent='';
         loadCashMovements();
     }).catch(function(e){ msg.style.color='#ff7675'; msg.textContent='Erro: '+e.message; });
 }

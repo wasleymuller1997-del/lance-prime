@@ -1584,8 +1584,16 @@ router.get('/cash-movements', requireAdmin, async (req, res) => {
       `SELECT m.*, (SELECT (p.brand || ' ' || p.model) FROM purchases p WHERE p.id = m.vehicle_id) AS vehicle_name
          FROM cash_movements m ${where} ORDER BY mov_date DESC NULLS LAST, id DESC LIMIT 500`, params);
     let totalIn = 0, totalOut = 0;
-    r.rows.forEach(m => { const a = parseFloat(m.amount) || 0; if (m.direction === 'in') totalIn += a; else totalOut += a; });
-    res.json({ success: true, data: r.rows, totalIn, totalOut, net: +(totalIn - totalOut).toFixed(2) });
+    const byResp = {};
+    r.rows.forEach(m => {
+      const a = parseFloat(m.amount) || 0;
+      if (m.direction === 'in') totalIn += a; else totalOut += a;
+      const who = (m.responsible || '').trim() || 'Geral';
+      if (!byResp[who]) byResp[who] = { in: 0, out: 0, net: 0 };
+      if (m.direction === 'in') byResp[who].in += a; else byResp[who].out += a;
+      byResp[who].net = +(byResp[who].in - byResp[who].out).toFixed(2);
+    });
+    res.json({ success: true, data: r.rows, totalIn, totalOut, net: +(totalIn - totalOut).toFixed(2), byResponsible: byResp });
   } catch (err) { res.status(500).json({ success: false, error: err.message }); }
 });
 
@@ -1600,9 +1608,9 @@ router.post('/cash-movements', requireAdmin, async (req, res) => {
     const date = b.date || new Date().toISOString().split('T')[0];
     const vehId = b.vehicleId ? parseInt(b.vehicleId) : null;
     const r = await pool.query(
-      `INSERT INTO cash_movements (direction, amount, description, mov_date, vehicle_id, source)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-      [direction, amount, (b.description || '').toString(), date, vehId, b.source || 'manual']
+      `INSERT INTO cash_movements (direction, amount, description, mov_date, vehicle_id, source, responsible)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      [direction, amount, (b.description || '').toString(), date, vehId, b.source || 'manual', (b.responsible || '').toString().trim() || null]
     );
     res.json({ success: true, id: r.rows[0].id });
   } catch (err) { res.status(500).json({ success: false, error: err.message }); }

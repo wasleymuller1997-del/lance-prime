@@ -197,6 +197,9 @@ async function initDB() {
       created_at TIMESTAMP DEFAULT NOW()
     )
   `).catch(() => {});
+  // Responsavel pelo dinheiro (ex: Lucas = investimento, Wasley = despesas),
+  // pra o Caixa mostrar o saldo separado de cada um.
+  await pool.query(`ALTER TABLE cash_movements ADD COLUMN IF NOT EXISTS responsible VARCHAR(60)`).catch(() => {});
   // Semeia 3 socios iguais na 1a vez (o dono edita depois).
   const pc = await pool.query('SELECT COUNT(*)::int AS n FROM partners');
   if (pc.rows[0].n === 0) {
