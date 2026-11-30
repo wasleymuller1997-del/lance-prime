@@ -1510,11 +1510,17 @@ router.post('/stock-trade', requireAdmin, async (req, res) => {
     const b = req.body || {};
     const outId = parseInt(b.outVehicleId);
     const outValue = parseFloat(b.outValue) || 0;
-    const inValue = parseFloat(b.inValue) || 0;
     const date = b.tradeDate || new Date().toISOString().split('T')[0];
     if (!outId || outValue <= 0) return res.status(400).json({ success: false, error: 'Informe o carro que saiu e o valor acordado dele.' });
-    if (!b.inBrand && !b.inModel) return res.status(400).json({ success: false, error: 'Informe o carro que entrou (marca/modelo).' });
-    if (inValue <= 0) return res.status(400).json({ success: false, error: 'Informe o valor acordado do carro que entrou.' });
+
+    // Itens que entraram: aceita a lista nova (inItems) ou o formato antigo
+    // (inBrand/inModel/...). Cada item vira um carro no estoque.
+    let inItems = Array.isArray(b.inItems) ? b.inItems : null;
+    if (!inItems) {
+      inItems = [{ brand: b.inBrand, model: b.inModel, version: b.inVersion, year: b.inYear, km: b.inKm, color: b.inColor, fuel: b.inFuel, transmission: b.inTransmission, city: b.inCity, value: b.inValue }];
+    }
+    inItems = inItems.filter(it => it && (it.brand || it.model) && (parseFloat(it.value) || 0) > 0);
+    if (!inItems.length) return res.status(400).json({ success: false, error: 'Informe pelo menos um item que entrou (marca/modelo + valor).' });
 
     const cashAmount = parseFloat(b.cashAmount) || 0;
     const cashDir = b.cashDirection; // 'paguei' | 'recebi' | ''
@@ -1522,7 +1528,7 @@ router.post('/stock-trade', requireAdmin, async (req, res) => {
       ? ' · troco: ' + (cashDir === 'paguei' ? 'paguei ' : 'recebi ') + 'R$ ' + cashAmount.toFixed(2)
       : '';
 
-    const inName = ((b.inBrand || '') + ' ' + (b.inModel || '')).trim() || 'veículo';
+    const inName = inItems.map(it => ((it.brand || '') + ' ' + (it.model || '')).trim()).filter(Boolean).join(' + ') || 'veículo';
     const outRow = await pool.query('SELECT brand, model FROM purchases WHERE id = $1', [outId]);
     if (!outRow.rows.length) return res.status(404).json({ success: false, error: 'Carro que saiu não encontrado.' });
     const outName = ((outRow.rows[0].brand || '') + ' ' + (outRow.rows[0].model || '')).trim() || 'veículo';
@@ -1535,35 +1541,36 @@ router.post('/stock-trade', requireAdmin, async (req, res) => {
        WHERE id = $5`,
       [outValue, date, b.buyerName || null, '\n[Troca] Saiu na troca por ' + inName + trocoTxt, outId]
     );
-    // O "pagamento" da venda foi o proprio carro recebido: registra como recebido.
     await pool.query(
       `INSERT INTO vehicle_receipts (vehicle_id, amount, received_date, notes, paid) VALUES ($1,$2,$3,$4,TRUE)`,
       [outId, outValue, date, 'Troca por ' + inName]
     );
 
-    // 2) Carro que ENTRA -> novo no estoque (custo = valor acordado).
-    //    traded_from_vehicle_id liga a corrente (de qual carro ele veio).
-    const ins = await pool.query(
-      `INSERT INTO purchases (brand, model, version, year, km, color, fuel, transmission, city, status, notes, price, fipe_price, purchase_date, traded_from_vehicle_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'disponivel',$10,$11,0,$12,$13) RETURNING id`,
-      [b.inBrand || '', b.inModel || '', b.inVersion || '', b.inYear || '', parseInt(b.inKm) || 0, b.inColor || '',
-       b.inFuel || '', b.inTransmission || '', b.inCity || '',
-       'Entrou na troca do ' + outName + trocoTxt, inValue, date, outId]
-    );
-    const inId = ins.rows[0].id;
+    // 2) Cada item que ENTRA -> novo carro no estoque (custo = valor acordado),
+    //    ligado ao carro que saiu (traded_from_vehicle_id).
+    const inIds = [];
+    for (const it of inItems) {
+      const ins = await pool.query(
+        `INSERT INTO purchases (brand, model, version, year, km, color, fuel, transmission, city, status, notes, price, fipe_price, purchase_date, traded_from_vehicle_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'disponivel',$10,$11,0,$12,$13) RETURNING id`,
+        [it.brand || '', it.model || '', it.version || '', it.year || '', parseInt(it.km) || 0, it.color || '',
+         it.fuel || '', it.transmission || '', it.city || '',
+         'Entrou na troca do ' + outName + trocoTxt, parseFloat(it.value) || 0, date, outId]
+      );
+      inIds.push(ins.rows[0].id);
+    }
 
-    // 3) Dinheiro da troca -> CAIXA AVULSO (nao mexe no custo dos carros).
-    //    'recebi' = entrou no caixa; 'paguei' = saiu do caixa.
+    // 3) Dinheiro da troca -> CAIXA AVULSO (com responsável, se informado).
     if (cashAmount > 0 && (cashDir === 'paguei' || cashDir === 'recebi')) {
       const dir = cashDir === 'recebi' ? 'in' : 'out';
       const desc = (cashDir === 'recebi' ? 'Troco recebido' : 'Troco pago') + ' na troca ' + outName + ' → ' + inName;
       await pool.query(
-        `INSERT INTO cash_movements (direction, amount, description, mov_date, vehicle_id, source)
-         VALUES ($1,$2,$3,$4,$5,'troca')`,
-        [dir, cashAmount, desc, date, outId]
+        `INSERT INTO cash_movements (direction, amount, description, mov_date, vehicle_id, source, responsible)
+         VALUES ($1,$2,$3,$4,$5,'troca',$6)`,
+        [dir, cashAmount, desc, date, outId, (b.cashResponsible || '').toString().trim() || null]
       );
     }
-    res.json({ success: true, inVehicleId: inId });
+    res.json({ success: true, inVehicleIds: inIds, count: inIds.length });
   } catch (err) {
     console.error('[stock-trade] erro:', err.message);
     res.status(500).json({ success: false, error: err.message });

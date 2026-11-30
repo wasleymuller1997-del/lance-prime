@@ -3018,6 +3018,47 @@ function formatDateBr(iso) {
 // Modal de venda — overlay full-screen com formulário.
 // ===== TROCA (saiu um carro, entrou outro) =====
 var tradeCashDir = ''; // '', 'paguei', 'recebi'
+var tradeItemSeq = 0;
+function tradeItemHtml() {
+    tradeItemSeq++;
+    var inp = 'width:100%;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.1);color:#fff;padding:9px;border-radius:8px;font-size:0.92rem';
+    var lbl = 'font-size:0.72rem;color:#8892b0;display:block;margin-bottom:3px';
+    return '<div class="trade-item" style="background:rgba(0,184,148,0.06);border:1px solid rgba(0,184,148,0.18);border-radius:8px;padding:12px;display:grid;gap:8px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center">' +
+          '<span class="ti-head" style="font-size:0.72rem;color:#00c234;font-weight:700"><i class="fas fa-arrow-down-to-bracket"></i> ITEM QUE ENTROU</span>' +
+          '<button type="button" onclick="removeTradeItem(this)" style="background:rgba(255,118,117,0.13);color:#ff7675;border:none;border-radius:6px;padding:4px 9px;cursor:pointer;font-size:0.7rem">remover</button>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+          '<div><label style="'+lbl+'">Marca *</label><input class="ti-brand" placeholder="Honda / VW / Sea-Doo" style="'+inp+'"></div>' +
+          '<div><label style="'+lbl+'">Modelo *</label><input class="ti-model" placeholder="Titan / Nivus / Jet" style="'+inp+'"></div>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:2fr 1fr;gap:8px">' +
+          '<div><label style="'+lbl+'">Versão</label><input class="ti-version" placeholder="(opcional)" style="'+inp+'"></div>' +
+          '<div><label style="'+lbl+'">Ano</label><input class="ti-year" placeholder="2022" style="'+inp+'"></div>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:8px">' +
+          '<div><label style="'+lbl+'">KM</label><input class="ti-km" type="text" inputmode="numeric" placeholder="45.000" oninput="maskMoneyInput(this)" style="'+inp+'"></div>' +
+          '<div><label style="'+lbl+'">Cor</label><input class="ti-color" placeholder="Branco" style="'+inp+'"></div>' +
+          '<div><label style="'+lbl+'">Valor acordado (R$) *</label><input class="ti-value" type="text" inputmode="numeric" placeholder="35.000" oninput="maskMoneyInput(this)" style="'+inp+';font-weight:600"></div>' +
+        '</div>' +
+      '</div>';
+}
+function renumberTradeItems() {
+    var cards = document.querySelectorAll('#trade-items .trade-item');
+    cards.forEach(function(c, i){ var h = c.querySelector('.ti-head'); if (h) h.innerHTML = '<i class="fas fa-arrow-down-to-bracket"></i> ITEM QUE ENTROU #' + (i+1); });
+}
+function addTradeItem() {
+    var box = document.getElementById('trade-items'); if (!box) return;
+    var tmp = document.createElement('div'); tmp.innerHTML = tradeItemHtml();
+    box.appendChild(tmp.firstChild);
+    renumberTradeItems();
+}
+function removeTradeItem(btn) {
+    var card = btn.closest('.trade-item'); if (!card) return;
+    var box = document.getElementById('trade-items');
+    if (box.querySelectorAll('.trade-item').length <= 1) { card.querySelectorAll('input').forEach(function(i){i.value='';}); return; }
+    card.remove(); renumberTradeItems();
+}
 function openTradeModal(vehicleId) {
     var v = (window.stockData || []).find(function(x){ return x.id === vehicleId; });
     var outName = v ? (v.brand + ' ' + v.model + (v.year ? ' · ' + v.year : '')) : 'veículo';
@@ -3033,7 +3074,7 @@ function openTradeModal(vehicleId) {
       '<div style="background:#12152a;border:1px solid rgba(255,255,255,0.08);border-radius:14px;max-width:560px;width:100%;max-height:92vh;overflow-y:auto">' +
         '<div style="padding:18px 20px;border-bottom:1px solid rgba(255,255,255,0.06);display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:#12152a;z-index:2">' +
           '<div><div style="font-weight:700;color:#fff;font-size:1.05rem"><i class="fas fa-right-left" style="color:#a29bfe"></i> Registrar troca</div>' +
-          '<div style="color:#8892b0;font-size:0.78rem;margin-top:3px">Saiu: <b style="color:#e0e3f0">' + outName + '</b></div></div>' +
+          '<div style="color:#8892b0;font-size:0.78rem;margin-top:3px">Saiu: <b style="color:#e0e3f0">' + outName + '</b> · pode entrar <b>vários</b> itens</div></div>' +
           '<button onclick="closeTradeModal()" style="background:transparent;border:none;color:#8892b0;font-size:1.5rem;cursor:pointer">×</button>' +
         '</div>' +
         '<div style="padding:20px;display:grid;gap:14px">' +
@@ -3042,24 +3083,8 @@ function openTradeModal(vehicleId) {
             '<div style="font-size:0.72rem;color:#ff9b9a;font-weight:700;margin-bottom:8px"><i class="fas fa-arrow-up-from-bracket"></i> CARRO QUE SAIU (' + outName + ')</div>' +
             '<label style="' + lbl + '">Valor acordado dele na troca (R$) *</label>' +
             '<input id="trade-out-value" type="text" inputmode="numeric" placeholder="Ex.: 30.000" oninput="maskMoneyInput(this)" style="' + inp + ';font-weight:600"></div>' +
-          '<div style="background:rgba(0,184,148,0.08);border:1px solid rgba(0,184,148,0.2);border-radius:8px;padding:12px;display:grid;gap:10px">' +
-            '<div style="font-size:0.72rem;color:#00c234;font-weight:700"><i class="fas fa-arrow-down-to-bracket"></i> CARRO QUE ENTROU</div>' +
-            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
-              '<div><label style="' + lbl + '">Marca *</label><input id="trade-in-brand" placeholder="Renault" style="' + inp + '"></div>' +
-              '<div><label style="' + lbl + '">Modelo *</label><input id="trade-in-model" placeholder="Kwid" style="' + inp + '"></div>' +
-            '</div>' +
-            '<div><label style="' + lbl + '">Versão</label><input id="trade-in-version" placeholder="Zen 1.0" style="' + inp + '"></div>' +
-            '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">' +
-              '<div><label style="' + lbl + '">Ano</label><input id="trade-in-year" placeholder="2022/2023" style="' + inp + '"></div>' +
-              '<div><label style="' + lbl + '">KM</label><input id="trade-in-km" type="text" inputmode="numeric" placeholder="45.000" oninput="maskMoneyInput(this)" style="' + inp + '"></div>' +
-              '<div><label style="' + lbl + '">Cor</label><input id="trade-in-color" placeholder="Branco" style="' + inp + '"></div>' +
-            '</div>' +
-            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
-              '<div><label style="' + lbl + '">Combustível</label><input id="trade-in-fuel" placeholder="Flex" style="' + inp + '"></div>' +
-              '<div><label style="' + lbl + '">Câmbio</label><input id="trade-in-transmission" placeholder="Manual" style="' + inp + '"></div>' +
-            '</div>' +
-            '<label style="' + lbl + '">Valor acordado dele na troca (R$) *</label>' +
-            '<input id="trade-in-value" type="text" inputmode="numeric" placeholder="Ex.: 35.000" oninput="maskMoneyInput(this)" style="' + inp + ';font-weight:600"></div>' +
+          '<div id="trade-items" style="display:grid;gap:10px"></div>' +
+          '<button type="button" onclick="addTradeItem()" style="background:rgba(0,184,148,0.12);color:#00c234;border:1px dashed rgba(0,184,148,0.4);border-radius:8px;padding:10px;cursor:pointer;font-size:0.82rem;font-weight:600"><i class="fas fa-plus"></i> Adicionar item que entrou (moto, jet, outro carro...)</button>' +
           '<div>' +
             '<label style="' + lbl + '">Troco em dinheiro? (opcional)</label>' +
             '<div style="display:flex;gap:8px;margin-bottom:8px">' +
@@ -3067,7 +3092,10 @@ function openTradeModal(vehicleId) {
               '<button type="button" onclick="setTradeCash(\'paguei\',this)" class="trade-cash-btn" style="flex:1;background:rgba(255,255,255,0.06);color:#fff;border:1px solid rgba(255,255,255,0.1);padding:9px;border-radius:6px;font-size:0.78rem;font-weight:600;cursor:pointer">Eu paguei</button>' +
               '<button type="button" onclick="setTradeCash(\'recebi\',this)" class="trade-cash-btn" style="flex:1;background:rgba(255,255,255,0.06);color:#fff;border:1px solid rgba(255,255,255,0.1);padding:9px;border-radius:6px;font-size:0.78rem;font-weight:600;cursor:pointer">Eu recebi</button>' +
             '</div>' +
-            '<input id="trade-cash" type="text" inputmode="numeric" placeholder="Valor do troco (R$)" oninput="maskMoneyInput(this)" style="' + inp + ';display:none"></div>' +
+            '<div id="trade-cash-extra" style="display:none;gap:8px;grid-template-columns:1fr 1fr">' +
+              '<input id="trade-cash" type="text" inputmode="numeric" placeholder="Valor do troco (R$)" oninput="maskMoneyInput(this)" style="' + inp + '">' +
+              '<input id="trade-cash-resp" list="cx-resp-list" placeholder="Responsável (Lucas/Wasley)" style="' + inp + '">' +
+            '</div></div>' +
           '<div><label style="' + lbl + '">Data da troca</label><input id="trade-date" type="date" value="' + today + '" style="' + inp + '"></div>' +
           '<div id="trade-msg" style="color:#ff7675;font-size:0.8rem;min-height:16px"></div>' +
           '<div style="display:flex;gap:10px">' +
@@ -3076,36 +3104,42 @@ function openTradeModal(vehicleId) {
           '</div>' +
         '</div></div>';
     document.body.appendChild(m);
+    addTradeItem(); // começa com 1 item
 }
 function closeTradeModal(){ var m=document.getElementById('modal-trade'); if(m) m.remove(); }
 function setTradeCash(dir, btn){
     tradeCashDir = dir;
     document.querySelectorAll('.trade-cash-btn').forEach(function(b){ b.style.background='rgba(255,255,255,0.06)'; b.style.border='1px solid rgba(255,255,255,0.1)'; b.classList.remove('active'); });
     btn.style.background='linear-gradient(135deg,#6c5ce7,#5a4bd1)'; btn.style.border='none'; btn.classList.add('active');
-    document.getElementById('trade-cash').style.display = dir ? 'block' : 'none';
+    document.getElementById('trade-cash-extra').style.display = dir ? 'grid' : 'none';
 }
 function moneyVal(id){ var el=document.getElementById(id); if(!el) return 0; return parseInt((el.value||'').replace(/\D/g,''),10)||0; }
 function saveTrade(){
     var msg = document.getElementById('trade-msg');
     var outValue = moneyVal('trade-out-value');
-    var inValue = moneyVal('trade-in-value');
-    var brand = (document.getElementById('trade-in-brand').value||'').trim();
-    var model = (document.getElementById('trade-in-model').value||'').trim();
     if (outValue <= 0) { msg.textContent = 'Informe o valor acordado do carro que saiu.'; return; }
-    if (!brand && !model) { msg.textContent = 'Informe marca/modelo do carro que entrou.'; return; }
-    if (inValue <= 0) { msg.textContent = 'Informe o valor acordado do carro que entrou.'; return; }
+    // Coleta os itens que entraram.
+    var items = [];
+    var cards = document.querySelectorAll('#trade-items .trade-item');
+    for (var i = 0; i < cards.length; i++) {
+        var c = cards[i];
+        var g = function(cls){ var e = c.querySelector(cls); return e ? (e.value||'').trim() : ''; };
+        var money = function(cls){ var e = c.querySelector(cls); return e ? (parseInt((e.value||'').replace(/\D/g,''),10)||0) : 0; };
+        var brand = g('.ti-brand'), model = g('.ti-model'), value = money('.ti-value');
+        if (!brand && !model && !value) continue; // linha vazia, ignora
+        if (!brand && !model) { msg.textContent = 'Item ' + (i+1) + ': informe marca/modelo.'; return; }
+        if (value <= 0) { msg.textContent = 'Item ' + (i+1) + ' (' + (brand+' '+model).trim() + '): informe o valor acordado.'; return; }
+        items.push({ brand: brand, model: model, version: g('.ti-version'), year: g('.ti-year'), km: money('.ti-km'), color: g('.ti-color'), value: value });
+    }
+    if (!items.length) { msg.textContent = 'Adicione pelo menos um item que entrou.'; return; }
     var body = {
         outVehicleId: document.getElementById('trade-out-id').value,
-        outValue: outValue, inValue: inValue,
-        inBrand: brand, inModel: model,
-        inVersion: (document.getElementById('trade-in-version').value||'').trim(),
-        inYear: (document.getElementById('trade-in-year').value||'').trim(),
-        inKm: moneyVal('trade-in-km'),
-        inColor: (document.getElementById('trade-in-color').value||'').trim(),
-        inFuel: (document.getElementById('trade-in-fuel').value||'').trim(),
-        inTransmission: (document.getElementById('trade-in-transmission').value||'').trim(),
+        outValue: outValue,
+        inItems: items,
         tradeDate: document.getElementById('trade-date').value || null,
-        cashDirection: tradeCashDir, cashAmount: tradeCashDir ? moneyVal('trade-cash') : 0
+        cashDirection: tradeCashDir,
+        cashAmount: tradeCashDir ? moneyVal('trade-cash') : 0,
+        cashResponsible: tradeCashDir ? ((document.getElementById('trade-cash-resp')||{}).value||'').trim() : ''
     };
     msg.style.color = '#8892b0'; msg.textContent = 'Registrando troca...';
     fetch('/api/stock-trade', { method:'POST', headers: mkAuthHeaders(), body: JSON.stringify(body) })
@@ -3114,7 +3148,7 @@ function saveTrade(){
         closeTradeModal();
         var det = document.querySelector('.stock-detail-fullscreen'); if (det) det.remove();
         if (typeof loadStock === 'function') loadStock();
-        alert('Troca registrada! O ' + (brand + ' ' + model).trim() + ' entrou no estoque.');
+        alert('Troca registrada! ' + items.length + ' item(ns) entraram no estoque.');
       }).catch(function(e){ msg.style.color='#ff7675'; msg.textContent = 'Erro de rede: ' + e.message; });
 }
 
