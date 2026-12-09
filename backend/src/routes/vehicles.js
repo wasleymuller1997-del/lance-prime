@@ -1233,6 +1233,8 @@ router.get('/stock-detail/:id', requireAdmin, async (req, res) => {
       dealers_code: v.dealers_code,
       dealers_uuid: v.dealers_uuid,
       laudo: v.laudo,
+      plate: v.plate,
+      fipePrice: parseFloat(v.fipe_price) || 0,
       // Venda fechada (status === 'vendido')
       salePrice,
       soldDate: v.sold_date,
@@ -1253,18 +1255,65 @@ router.get('/stock-detail/:id', requireAdmin, async (req, res) => {
 
 // Atualiza um campo editavel de um veiculo no estoque.
 // Whitelist de campos pra segurança (não deixa editar id, vdp_id, etc).
-const EDITABLE_FIELDS = new Set(['km', 'sell_price', 'color', 'plate', 'status', 'notes', 'city', 'fuel', 'transmission', 'price', 'sale_price', 'fipe_price', 'brand', 'model', 'version', 'year']);
+const EDITABLE_FIELDS = new Set(['km', 'sell_price', 'color', 'plate', 'status', 'notes', 'city', 'fuel', 'transmission', 'price', 'sale_price', 'fipe_price', 'brand', 'model', 'version', 'year', 'purchase_date', 'sold_date', 'buyer_name', 'buyer_phone']);
+const NUMERIC_FIELDS = ['km', 'sell_price', 'price', 'sale_price', 'fipe_price'];
+const DATE_FIELDS = ['purchase_date', 'sold_date'];
+function parseEditable(field, value) {
+  if (NUMERIC_FIELDS.includes(field)) return parseFloat(String(value).replace(',', '.')) || 0;
+  if (DATE_FIELDS.includes(field)) return (value && /^\d{4}-\d{2}-\d{2}/.test(String(value))) ? String(value).slice(0, 10) : null;
+  return value == null ? null : String(value);
+}
 router.post('/stock-update-field', requireAdmin, async (req, res) => {
   try {
     const { pool } = require('../services/db');
     const { vehicleId, field, value } = req.body;
     if (!vehicleId || !field) return res.status(400).json({ success: false, error: 'vehicleId e field obrigatórios' });
     if (!EDITABLE_FIELDS.has(field)) return res.status(400).json({ success: false, error: 'Campo não editável: ' + field });
+    await pool.query(`UPDATE purchases SET ${field} = $1 WHERE id = $2`, [parseEditable(field, value), parseInt(vehicleId)]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
 
-    let parsed = value;
-    if (['km', 'sell_price', 'price', 'sale_price', 'fipe_price'].includes(field)) parsed = parseFloat(value) || 0;
+// Edita vários campos de uma vez (formulário "Editar dados" do estoque).
+router.post('/stock-update-fields', requireAdmin, async (req, res) => {
+  try {
+    const { pool } = require('../services/db');
+    const { vehicleId, fields } = req.body;
+    if (!vehicleId || !fields || typeof fields !== 'object') return res.status(400).json({ success: false, error: 'vehicleId e fields obrigatórios' });
+    const bad = Object.keys(fields).filter(k => !EDITABLE_FIELDS.has(k));
+    if (bad.length) return res.status(400).json({ success: false, error: 'Campo não editável: ' + bad.join(', ') });
+    const keys = Object.keys(fields);
+    if (!keys.length) return res.json({ success: true, updated: 0 });
+    const sets = keys.map((k, i) => `${k} = $${i + 1}`).join(', ');
+    const vals = keys.map(k => parseEditable(k, fields[k]));
+    vals.push(parseInt(vehicleId));
+    await pool.query(`UPDATE purchases SET ${sets} WHERE id = $${vals.length}`, vals);
+    res.json({ success: true, updated: keys.length });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
 
-    await pool.query(`UPDATE purchases SET ${field} = $1 WHERE id = $2`, [parsed, parseInt(vehicleId)]);
+// Edita um custo já lançado (categoria, descrição, valor, data).
+router.patch('/stock-cost/:id', requireAdmin, async (req, res) => {
+  try {
+    const { pool } = require('../services/db');
+    const costId = parseInt(req.params.id);
+    const { category, description, amount, cost_date } = req.body;
+    const sets = []; const vals = [];
+    if (category !== undefined) { vals.push(category || 'Outros'); sets.push(`category = $${vals.length}`); }
+    if (description !== undefined) { vals.push(description || ''); sets.push(`description = $${vals.length}`); }
+    if (amount !== undefined) {
+      const a = parseFloat(String(amount).replace(',', '.'));
+      if (!(a > 0)) return res.status(400).json({ success: false, error: 'Valor inválido' });
+      vals.push(a); sets.push(`amount = $${vals.length}`);
+    }
+    if (cost_date !== undefined && /^\d{4}-\d{2}-\d{2}/.test(String(cost_date))) { vals.push(String(cost_date).slice(0, 10)); sets.push(`cost_date = $${vals.length}`); }
+    if (!sets.length) return res.json({ success: true });
+    vals.push(costId);
+    await pool.query(`UPDATE vehicle_costs SET ${sets.join(', ')} WHERE id = $${vals.length}`, vals);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

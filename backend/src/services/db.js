@@ -46,6 +46,7 @@ async function initDB() {
   await pool.query(`ALTER TABLE purchases ADD COLUMN IF NOT EXISTS down_payment NUMERIC DEFAULT 0`).catch(() => {});
   await pool.query(`ALTER TABLE purchases ADD COLUMN IF NOT EXISTS balance_due_date DATE`).catch(() => {});
   await pool.query(`ALTER TABLE purchases ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50)`).catch(() => {});
+  await pool.query(`ALTER TABLE purchases ADD COLUMN IF NOT EXISTS plate VARCHAR(20)`).catch(() => {});
   // Recebimentos parciais do saldo: o cliente pode pagar a entrada agora e o
   // saldo em 1 ou várias parcelas, cada uma vira uma linha aqui.
   await pool.query(`

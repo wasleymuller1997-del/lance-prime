@@ -2052,6 +2052,7 @@ function renderStockDetail(v, photos, costs, totalCosts, profit, info, receipts)
     // Dados
     html += '<h2 style="font-family:Space Grotesk,sans-serif;margin-bottom:4px;font-size:1.3rem">'+v.brand+' '+v.model+'</h2>';
     html += '<p style="color:#8892b0;margin-bottom:16px;font-size:0.85rem">'+(v.version||'')+' — '+v.year+'</p>';
+    html += '<button onclick="openEditVehicle('+v.id+')" style="background:rgba(108,92,231,0.15);color:#a29bfe;border:1px solid rgba(108,92,231,0.4);padding:8px 14px;border-radius:8px;cursor:pointer;font-size:0.82rem;font-weight:600;margin-bottom:14px"><i class="fas fa-pen"></i> Editar dados e valores</button>';
     html += '<div class="stock-detail-tags">';
     if(v.km) html += '<span class="stock-detail-tag" onclick="editKm('+v.id+','+v.km+')" style="cursor:pointer" title="Clique pra editar"><i class="fas fa-road"></i> '+v.km.toLocaleString()+' km <i class="fas fa-pen" style="font-size:0.6rem;margin-left:4px;opacity:0.6"></i></span>';
     else html += '<span class="stock-detail-tag" onclick="editKm('+v.id+',0)" style="cursor:pointer;background:rgba(253,203,110,0.15);color:#fdcb6e" title="Clique pra adicionar"><i class="fas fa-road"></i> Adicionar KM <i class="fas fa-pen" style="font-size:0.6rem;margin-left:4px;opacity:0.7"></i></span>';
@@ -2228,6 +2229,7 @@ function renderStockDetail(v, photos, costs, totalCosts, profit, info, receipts)
                 '<span class="lp-cost-cat">'+cat+'</span>' +
                 '<span class="lp-cost-desc" title="'+desc.replace(/"/g,'&quot;')+'">'+desc + attachIcon + '</span>' +
                 '<span class="lp-cost-val">'+fmt(val)+'</span>' +
+                '<button class="lp-cost-del" onclick="editCost('+v.id+','+costId+')" title="Editar" style="background:rgba(108,92,231,0.15);color:#a29bfe;border:1px solid rgba(108,92,231,0.3);margin-right:4px"><i class="fas fa-pen"></i></button>' +
                 '<button class="lp-cost-del" onclick="deleteCost('+v.id+','+costId+')"><i class="fas fa-trash"></i></button>' +
             '</div>';
         });
@@ -2327,6 +2329,128 @@ function deleteStockItem(id) {
         closeStockDetail();
         loadStock();
     });
+}
+
+// ===== Editar dados e valores do veículo =====
+function lpEsc(x){ return String(x == null ? '' : x).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
+function lpDate(x){ return x ? String(x).slice(0,10) : ''; }
+async function openEditVehicle(vehicleId) {
+    var j = await fetch('/api/stock-detail/' + vehicleId).then(function(r){ return r.json(); }).catch(function(){ return null; });
+    if (!j || !j.success) { alert('Não consegui carregar o veículo.'); return; }
+    var d = j.data.vehicle;
+    var lst = (window.stockData || []).find(function(x){ return x.id === vehicleId; }) || {};
+    var isSold = d.status === 'vendido' || (d.salePrice > 0);
+    var F = [
+        ['brand','Marca',d.brand,'text'], ['model','Modelo',d.model,'text'], ['version','Versão',d.version,'text'],
+        ['year','Ano',d.year,'text'], ['km','KM',d.km,'number'], ['color','Cor',d.color,'text'],
+        ['plate','Placa',d.plate,'text'], ['fuel','Combustível',d.fuel,'text'], ['transmission','Câmbio',d.transmission,'text'],
+        ['city','Cidade',d.city,'text'],
+        ['price','Valor de compra (entrada no estoque)',d.purchasePrice,'money'],
+        ['fipe_price','FIPE',d.fipePrice || lst.fipe_price || 0,'money'],
+        ['sell_price','Preço de anúncio',d.sellPrice,'money'],
+        ['purchase_date','Data de entrada',lpDate(d.purchaseDate),'date'],
+        ['status','Status',d.status,'status']
+    ];
+    if (isSold) {
+        F.push(['sale_price','Valor da venda',d.salePrice,'money']);
+        F.push(['sold_date','Data da venda',lpDate(d.soldDate),'date']);
+        F.push(['buyer_name','Comprador',d.buyerName,'text']);
+        F.push(['buyer_phone','Telefone do comprador',d.buyerPhone,'text']);
+    }
+    F.push(['notes','Observações',d.notes,'textarea']);
+    window.__editVehicleOrig = {};
+    var html = '<div id="lp-edit-veh" style="position:fixed;inset:0;background:rgba(5,6,12,0.85);z-index:3000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:24px 12px">';
+    html += '<div style="background:#12152a;border:1px solid rgba(255,255,255,0.08);border-radius:14px;padding:20px;width:100%;max-width:560px">';
+    html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><h3 style="font-size:1.05rem;margin:0"><i class="fas fa-pen" style="color:#a29bfe"></i> Editar ' + lpEsc((d.brand||'') + ' ' + (d.model||'')) + '</h3>';
+    html += '<button onclick="closeEditVehicle()" style="background:none;border:none;color:#8892b0;font-size:1.2rem;cursor:pointer"><i class="fas fa-times"></i></button></div>';
+    html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">';
+    var inp = 'width:100%;box-sizing:border-box;background:#0b0d17;border:1px solid rgba(255,255,255,0.12);color:#e0e3f0;padding:9px 10px;border-radius:8px;font-size:0.88rem';
+    F.forEach(function(f){
+        var key = f[0], val = f[2] == null ? '' : f[2];
+        window.__editVehicleOrig[key] = String(val);
+        var full = (f[3] === 'textarea') ? 'grid-column:1/-1;' : '';
+        html += '<label style="' + full + 'display:block;font-size:0.72rem;color:#8892b0">' + f[1] + '<br>';
+        if (f[3] === 'textarea') {
+            html += '<textarea data-f="' + key + '" rows="3" style="' + inp + ';margin-top:4px;resize:vertical">' + lpEsc(val) + '</textarea>';
+        } else if (f[3] === 'status') {
+            var opts = ['disponivel','em_estoque','reservado','vendido'];
+            if (opts.indexOf(val) < 0 && val) opts.push(val);
+            html += '<select data-f="' + key + '" style="' + inp + ';margin-top:4px">' + opts.map(function(o){ return '<option value="' + o + '"' + (o === val ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select>';
+        } else {
+            var type = f[3] === 'date' ? 'date' : (f[3] === 'text' ? 'text' : 'text');
+            var mode = (f[3] === 'money' || f[3] === 'number') ? ' inputmode="decimal"' : '';
+            html += '<input data-f="' + key + '" type="' + type + '"' + mode + ' value="' + lpEsc(val) + '" style="' + inp + ';margin-top:4px">';
+        }
+        html += '</label>';
+    });
+    html += '</div>';
+    html += '<div id="lp-edit-veh-msg" style="color:#ff7675;font-size:0.8rem;margin-top:10px;min-height:1em"></div>';
+    html += '<div style="display:flex;gap:10px;margin-top:8px"><button onclick="closeEditVehicle()" style="flex:1;background:rgba(255,255,255,0.05);color:#aab;border:1px solid rgba(255,255,255,0.1);padding:12px;border-radius:8px;cursor:pointer;font-weight:600">Cancelar</button>';
+    html += '<button id="lp-edit-veh-save" onclick="saveEditVehicle(' + vehicleId + ')" style="flex:2;background:linear-gradient(135deg,#6c5ce7,#a29bfe);color:#fff;border:none;padding:12px;border-radius:8px;cursor:pointer;font-weight:700"><i class="fas fa-check"></i> Salvar</button></div>';
+    html += '</div></div>';
+    var wrap = document.createElement('div');
+    wrap.innerHTML = html;
+    document.body.appendChild(wrap.firstChild);
+}
+function closeEditVehicle(){ var m = document.getElementById('lp-edit-veh'); if (m) m.remove(); }
+async function saveEditVehicle(vehicleId) {
+    var orig = window.__editVehicleOrig || {};
+    var fields = {};
+    document.querySelectorAll('#lp-edit-veh [data-f]').forEach(function(el){
+        var k = el.getAttribute('data-f');
+        var val = el.value;
+        if (['price','fipe_price','sell_price','sale_price'].indexOf(k) >= 0) {
+            // aceita "58.600", "58600", "58.600,50"
+            var t = String(val).trim();
+            if (t.indexOf(',') >= 0) t = t.replace(/\./g,'').replace(',', '.');
+            else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g,'');
+            val = t === '' ? '0' : t;
+            if (isNaN(parseFloat(val))) { document.getElementById('lp-edit-veh-msg').textContent = 'Valor inválido em ' + k; throw new Error('valor'); }
+            if (parseFloat(val) === parseFloat(orig[k] || 0)) return;
+        } else if (k === 'km') {
+            val = String(val).replace(/\D/g,'') || '0';
+            if (parseInt(val) === parseInt(orig[k] || 0)) return;
+        } else if (String(val) === String(orig[k] == null ? '' : orig[k])) return;
+        fields[k] = val;
+    });
+    if (!Object.keys(fields).length) { closeEditVehicle(); return; }
+    var btn = document.getElementById('lp-edit-veh-save');
+    if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
+    try {
+        var r = await fetch('/api/stock-update-fields', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ vehicleId: vehicleId, fields: fields }) });
+        var j = await r.json();
+        if (!j.success) { document.getElementById('lp-edit-veh-msg').textContent = 'Erro: ' + (j.error || 'desconhecido'); if (btn) { btn.disabled = false; btn.textContent = 'Salvar'; } return; }
+        closeEditVehicle();
+        await loadStock();
+        var v = (window.stockData || []).find(function(x){ return x.id === vehicleId; });
+        if (v) openStockDetail(v);
+    } catch(e) {
+        document.getElementById('lp-edit-veh-msg').textContent = 'Erro de rede: ' + e.message;
+        if (btn) { btn.disabled = false; btn.textContent = 'Salvar'; }
+    }
+}
+
+// ===== Editar um custo já lançado =====
+async function editCost(vehicleId, costId) {
+    var j = await fetch('/api/stock-detail/' + vehicleId).then(function(r){ return r.json(); }).catch(function(){ return null; });
+    var c = j && j.success ? (j.data.costs || []).find(function(x){ return x.id === costId; }) : null;
+    if (!c) { alert('Não achei esse custo.'); return; }
+    var desc = prompt('Descrição do custo:', c.description || '');
+    if (desc === null) return;
+    var cat = prompt('Categoria:', c.category || 'Outros');
+    if (cat === null) return;
+    var valTxt = prompt('Valor (R$):', String(parseFloat(c.amount)).replace('.', ','));
+    if (valTxt === null) return;
+    var t = String(valTxt).trim();
+    if (t.indexOf(',') >= 0) t = t.replace(/\./g,'').replace(',', '.');
+    var amt = parseFloat(t);
+    if (!(amt > 0)) { alert('Valor inválido'); return; }
+    var r = await fetch('/api/stock-cost/' + costId, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ description: desc, category: cat, amount: amt }) });
+    var res = await r.json();
+    if (!res.success) { alert('Erro: ' + (res.error || 'desconhecido')); return; }
+    await loadStock();
+    var v = (window.stockData || []).find(function(x){ return x.id === vehicleId; });
+    if (v) openStockDetail(v);
 }
 
 function deleteCost(vehicleId, costId) {
