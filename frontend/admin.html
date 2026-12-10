@@ -1054,7 +1054,7 @@
                     <div id="cl-preview"><p style="color:#8892b0">Carregando vendas...</p></div>
                     <div><label style="font-size:0.75rem;color:#8892b0;display:block;margin-bottom:4px">Despesas gerais do período (opcional) — aluguel, etc.</label>
                         <input id="cl-expenses" type="text" inputmode="numeric" placeholder="R$ 0" oninput="maskMoneyInput(this);renderClosingSplit()" style="width:100%;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.1);color:#fff;padding:10px;border-radius:8px;font-weight:600"></div>
-                    <div><label style="font-size:0.75rem;color:#fdcb6e;display:block;margin-bottom:4px"><i class="fas fa-rotate-left" style="margin-right:5px"></i>Quem pagou os custos dos carros? (recebe de volta)</label>
+                    <div style="font-size:0.78rem;color:#fdcb6e;background:rgba(253,203,110,0.08);border-radius:8px;padding:10px"><i class="fas fa-circle-info" style="margin-right:6px"></i>O lucro abaixo já está com os custos descontados. Os custos voltam pra quem pagou pela <a href="#" onclick="show('sangria',document.querySelector('[onclick*=&quot;sangria&quot;]'));return false" style="color:#00b894;font-weight:700">Sangria de custos</a> — não entram aqui.</div><div style="display:none"><label>Quem pagou os custos</label>
                         <select id="cl-costpayer" onchange="renderClosingSplit()" style="width:100%;background:rgba(0,0,0,0.3);border:1px solid rgba(253,203,110,0.35);color:#fff;padding:10px;border-radius:8px;font-weight:600"><option value="">Dividido entre todos (custo é do grupo)</option></select></div>
                     <div id="cl-split"></div>
                     <button class="btn btn-primary" onclick="confirmClosing()" style="padding:14px;font-weight:700"><i class="fas fa-lock"></i> Fechar período e dividir</button>
@@ -3942,10 +3942,7 @@ function renderCostPayerOptions() {
     var sel = document.getElementById('cl-costpayer'); if (!sel) return;
     var prev = sel.value;
     var html = '<option value="">Dividido entre todos (custo é do grupo)</option>';
-    (window.lpPartners||[]).forEach(function(p){
-        var nm = (p.name||'').trim(); if (!nm) return;
-        html += '<option value="'+nm.replace(/"/g,'&quot;')+'">'+nm+'</option>';
-    });
+    // Custos voltam pela Sangria de custos; o fechamento não reembolsa ninguém (evita pagar 2 vezes).
     sel.innerHTML = html;
     sel.value = prev; // preserva a selecao se ainda existir
 }
