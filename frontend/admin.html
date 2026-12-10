@@ -603,6 +603,7 @@
             <a href="#" onclick="show('dashboard',this)"><i class="fas fa-chart-line"></i> Dashboard</a>
             <a href="#" onclick="show('finance',this)"><i class="fas fa-wallet"></i> Financeiro</a>
             <a href="#" onclick="show('caixa',this)"><i class="fas fa-cash-register"></i> Caixa</a>
+            <a href="#" onclick="show('receber',this)"><i class="fas fa-hand-holding-dollar"></i> A receber</a>
 
             <div class="nav-section">Operações</div>
             <a href="#" onclick="show('stock',this)"><i class="fas fa-warehouse"></i> Meu Estoque</a>
@@ -924,6 +925,29 @@
             <div class="table-wrap">
                 <div class="table-header"><h3>Contas a receber</h3></div>
                 <table><thead><tr><th>Veículo</th><th>Comprador</th><th>Saldo</th><th>Vence em</th><th>Status</th><th></th></tr></thead><tbody id="fin-receivables-body"><tr><td colspan="6" style="text-align:center;color:#8892b0;padding:40px">Carregando...</td></tr></tbody></table>
+            </div>
+        </div>
+        <!-- A RECEBER + PREJUÍZOS -->
+        <div class="section" id="s-receber">
+            <div class="header"><h1>📥 A receber</h1><div class="header-subtitle">Parcelas em aberto dos carros vendidos, quem deve e de quem é o dinheiro — e os prejuízos</div></div>
+            <div class="cards">
+                <div class="card"><div class="card-icon cyan"><i class="fas fa-hand-holding-dollar"></i></div><div class="card-value" id="rc-open" style="color:#00cec9">R$ 0</div><div class="card-label">Total a receber</div></div>
+                <div class="card"><div class="card-icon orange"><i class="fas fa-triangle-exclamation"></i></div><div class="card-value" id="rc-overdue" style="color:#ff7675">R$ 0</div><div class="card-label">Vencido</div></div>
+                <div class="card"><div class="card-icon green"><i class="fas fa-store"></i></div><div class="card-value green-text" id="rc-business">R$ 0</div><div class="card-label">Do negócio</div></div>
+                <div class="card"><div class="card-icon purple"><i class="fas fa-user"></i></div><div class="card-value" id="rc-partners" style="color:#a29bfe">R$ 0</div><div class="card-label" id="rc-partners-lbl">Dos sócios</div></div>
+                <div class="card"><div class="card-icon orange"><i class="fas fa-arrow-trend-down"></i></div><div class="card-value" id="rc-loss" style="color:#ff7675">R$ 0</div><div class="card-label">Prejuízos (já descontados do lucro)</div></div>
+            </div>
+            <div class="table-wrap" style="margin-bottom:20px">
+                <div class="table-header"><h3>Por carro</h3></div>
+                <table><thead><tr><th>Veículo</th><th>Comprador</th><th>Em aberto</th><th>Próximo vencimento</th><th>Status</th></tr></thead><tbody id="rc-cars"><tr><td colspan="5" style="text-align:center;color:#8892b0;padding:30px">Carregando...</td></tr></tbody></table>
+            </div>
+            <div class="table-wrap" style="margin-bottom:20px">
+                <div class="table-header"><h3>Parcelas</h3></div>
+                <table><thead><tr><th>Vence</th><th>Veículo</th><th>Parcela</th><th>Valor</th><th>De quem</th><th></th></tr></thead><tbody id="rc-inst"><tr><td colspan="6" style="text-align:center;color:#8892b0;padding:30px">Carregando...</td></tr></tbody></table>
+            </div>
+            <div class="table-wrap">
+                <div class="table-header"><h3>Prejuízos</h3></div>
+                <table><thead><tr><th>Veículo</th><th>Entrou</th><th>Custos</th><th>Vendeu</th><th>Perda (calote)</th><th>Resultado</th></tr></thead><tbody id="rc-losses"><tr><td colspan="6" style="text-align:center;color:#8892b0;padding:30px">Carregando...</td></tr></tbody></table>
             </div>
         </div>
         <!-- CAIXA (movimentações avulsas) -->
@@ -1446,6 +1470,7 @@ function show(name, el) {
     if(name==='bids') { loadBids(); startBidsAutoRefresh(); } else { stopBidsAutoRefresh(); }
     if(name==='finance') loadFinance();
     if(name==='caixa') loadCashMovements();
+    if(name==='receber') loadReceber();
     if(name==='closing') loadClosing();
     if(name==='settings') { loadDealersAccounts(); loadPaymentSettings(); loadEmailStatus(); loadDealersIntStatus(); }
     if(name==='marketing') mkInit();
@@ -3641,6 +3666,90 @@ async function saveEditReceipt(receiptId, vehicleId) {
 }
 
 // ===== Página Financeiro =====
+// ===== A RECEBER + PREJUÍZOS =====
+async function loadReceber() {
+    var carsEl = document.getElementById('rc-cars'), instEl = document.getElementById('rc-inst'), lossEl = document.getElementById('rc-losses');
+    try {
+        var j = await fetch('/api/stock-finance').then(function(r){ return r.json(); });
+        if (!j.success) throw new Error(j.error || 'Falha ao carregar');
+        var d = j.data;
+        var inst = (d.installments || []).filter(function(i){ return !i.lost; });
+        var lostInst = (d.installments || []).filter(function(i){ return i.lost; });
+        var overdue = inst.filter(function(i){ return i.overdue; }).reduce(function(s,i){ return s + i.amount; }, 0);
+        var bo = d.byOwner || {};
+        var biz = bo['Negócio'] || 0, partners = 0, names = [];
+        Object.keys(bo).forEach(function(k){ if (k !== 'Negócio') { partners += bo[k]; names.push(k); } });
+        var set = function(id, v){ var el = document.getElementById(id); if (el) el.textContent = v; };
+        set('rc-open', fmt(d.receivableOpen || 0));
+        set('rc-overdue', fmt(overdue));
+        set('rc-business', fmt(biz));
+        set('rc-partners', fmt(partners));
+        set('rc-partners-lbl', names.length ? ('Volta pro sócio (' + names.join(', ') + ')') : 'Dos sócios');
+        set('rc-loss', fmt(d.lossTotal || 0));
+
+        // Por carro
+        var rec = d.receivables || [];
+        if (!rec.length) carsEl.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#8892b0;padding:30px">Nada a receber.</td></tr>';
+        else carsEl.innerHTML = rec.map(function(r){
+            var st = r.overdue ? '<span style="background:rgba(255,118,117,0.18);color:#ff7675;padding:3px 9px;border-radius:5px;font-size:0.7rem;font-weight:700">VENCIDO</span>'
+                               : '<span style="background:rgba(253,203,110,0.18);color:#fdcb6e;padding:3px 9px;border-radius:5px;font-size:0.7rem;font-weight:700">A VENCER</span>';
+            return '<tr><td onclick="openStockById(' + r.vehicleId + ')" style="cursor:pointer;color:#a29bfe">' + r.vehicle + '</td>' +
+                '<td>' + (r.buyer || '<span style="color:#5a627e">—</span>') + '</td>' +
+                '<td style="font-weight:700;color:' + (r.overdue ? '#ff7675' : '#fdcb6e') + '">' + fmt(r.remaining) + '</td>' +
+                '<td>' + (r.dueDate ? formatDateBr(r.dueDate) : '—') + '</td><td>' + st + '</td></tr>';
+        }).join('');
+
+        // Parcelas
+        var btn = 'padding:5px 9px;border-radius:6px;cursor:pointer;font-size:0.7rem;font-weight:600;margin-left:4px';
+        var rows = inst.map(function(i){
+            var dono = i.owner ? '<span style="color:#a29bfe;font-weight:600">' + i.owner + '</span>' : '<span style="color:#00b894">Negócio</span>';
+            return '<tr><td style="color:' + (i.overdue ? '#ff7675' : '#e0e3f0') + ';white-space:nowrap">' + (i.dueDate ? formatDateBr(i.dueDate) : '—') + (i.overdue ? ' <i class="fas fa-triangle-exclamation" title="Vencida"></i>' : '') + '</td>' +
+                '<td onclick="openStockById(' + i.vehicleId + ')" style="cursor:pointer;color:#a29bfe">' + i.vehicle + (i.buyer ? '<div style="font-size:0.72rem;color:#8892b0">' + i.buyer + '</div>' : '') + '</td>' +
+                '<td style="font-size:0.8rem;color:#aab">' + (i.notes || '') + '</td>' +
+                '<td style="font-weight:700">' + fmt(i.amount) + '</td>' +
+                '<td>' + dono + '</td>' +
+                '<td style="white-space:nowrap">' +
+                    '<button onclick="rcPaid(' + i.id + ')" style="' + btn + ';background:rgba(0,184,148,0.15);color:#00b894;border:1px solid rgba(0,184,148,0.35)"><i class="fas fa-check"></i> Recebi</button>' +
+                    '<button onclick="rcOwner(' + i.id + ',\'' + (i.owner || '').replace(/'/g, '') + '\')" style="' + btn + ';background:rgba(108,92,231,0.15);color:#a29bfe;border:1px solid rgba(108,92,231,0.35)"><i class="fas fa-user"></i> De quem</button>' +
+                    '<button onclick="rcLost(' + i.id + ',true)" style="' + btn + ';background:rgba(255,118,117,0.12);color:#ff7675;border:1px solid rgba(255,118,117,0.35)"><i class="fas fa-ban"></i> Perda</button>' +
+                '</td></tr>';
+        });
+        lostInst.forEach(function(i){
+            rows.push('<tr style="opacity:0.6"><td>' + (i.dueDate ? formatDateBr(i.dueDate) : '—') + '</td><td>' + i.vehicle + '</td>' +
+                '<td style="font-size:0.8rem;color:#ff7675">PERDA — ' + (i.notes || '') + '</td><td style="text-decoration:line-through">' + fmt(i.amount) + '</td><td></td>' +
+                '<td><button onclick="rcLost(' + i.id + ',false)" style="' + btn + ';background:rgba(255,255,255,0.05);color:#aab;border:1px solid rgba(255,255,255,0.15)"><i class="fas fa-undo"></i> Desfazer perda</button></td></tr>');
+        });
+        instEl.innerHTML = rows.length ? rows.join('') : '<tr><td colspan="6" style="text-align:center;color:#8892b0;padding:30px">Nenhuma parcela em aberto.</td></tr>';
+
+        // Prejuízos
+        var ls = d.losses || [];
+        lossEl.innerHTML = ls.length ? ls.map(function(l){
+            return '<tr><td onclick="openStockById(' + l.vehicleId + ')" style="cursor:pointer;color:#a29bfe">' + l.vehicle + (l.buyer ? '<div style="font-size:0.72rem;color:#8892b0">' + l.buyer + '</div>' : '') + '</td>' +
+                '<td>' + fmt(l.price) + '</td><td>' + fmt(l.costs) + '</td><td>' + fmt(l.salePrice) + '</td>' +
+                '<td>' + (l.lost ? fmt(l.lost) : '—') + '</td>' +
+                '<td style="font-weight:700;color:#ff7675">' + fmt(l.profit) + '</td></tr>';
+        }).join('') : '<tr><td colspan="6" style="text-align:center;color:#8892b0;padding:30px">Nenhum prejuízo. 👊</td></tr>';
+    } catch(e) {
+        if (carsEl) carsEl.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#ff7675;padding:30px">Erro: ' + e.message + '</td></tr>';
+    }
+}
+async function rcPaid(id) {
+    if (!confirm('Marcar essa parcela como recebida hoje?')) return;
+    await fetch('/api/stock-receipt/' + id + '/pay', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({}) });
+    loadReceber();
+}
+async function rcLost(id, lost) {
+    if (lost && !confirm('Dar essa parcela como PERDA? Ela sai do "a receber" e o valor é descontado do lucro realizado. Dá para desfazer depois.')) return;
+    await fetch('/api/stock-receipt/' + id + '/meta', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ lost: lost }) });
+    loadReceber();
+}
+async function rcOwner(id, atual) {
+    var who = prompt('De quem é esse dinheiro? Deixe em branco para "Negócio" (ou escreva o nome do sócio, ex.: Lucas):', atual || '');
+    if (who === null) return;
+    await fetch('/api/stock-receipt/' + id + '/meta', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ owner: who }) });
+    loadReceber();
+}
+
 async function loadFinance() {
     var body = document.getElementById('fin-receivables-body');
     if (body) body.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#8892b0;padding:40px">Carregando...</td></tr>';

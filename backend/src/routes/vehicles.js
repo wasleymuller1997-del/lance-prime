@@ -1723,15 +1723,15 @@ router.post('/stock-unsell/:id', requireAdmin, async (req, res) => {
 router.post('/stock-receipt', requireAdmin, async (req, res) => {
   try {
     const { pool } = require('../services/db');
-    const { vehicleId, amount, receivedDate, notes } = req.body;
+    const { vehicleId, amount, receivedDate, notes, paid, owner } = req.body;
     if (!vehicleId || !amount || parseFloat(amount) <= 0) {
       return res.status(400).json({ success: false, error: 'vehicleId e amount (>0) são obrigatórios' });
     }
     const date = receivedDate || new Date().toISOString().split('T')[0];
     const result = await pool.query(
-      `INSERT INTO vehicle_receipts (vehicle_id, amount, received_date, notes)
-       VALUES ($1, $2, $3, $4) RETURNING id`,
-      [parseInt(vehicleId), parseFloat(amount), date, notes || null]
+      `INSERT INTO vehicle_receipts (vehicle_id, amount, received_date, notes, paid, owner)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [parseInt(vehicleId), parseFloat(amount), date, notes || null, paid === false ? false : true, (owner || '').toString().trim() || null]
     );
     res.json({ success: true, id: result.rows[0].id });
   } catch (err) {
@@ -1751,6 +1751,25 @@ router.delete('/stock-receipt/:id', requireAdmin, async (req, res) => {
 
 // Edita um recebimento existente. Útil quando o usuário lança valor errado e
 // não quer apagar/recriar (perderia a ordem cronológica no histórico).
+// Ajusta uma parcela: dar como perda (lost), dizer de quem é o dinheiro (owner)
+// ou voltar pra agendada (paid=false). Só mexe no que vier no corpo.
+router.post('/stock-receipt/:id/meta', requireAdmin, async (req, res) => {
+  try {
+    const { pool } = require('../services/db');
+    const b = req.body || {};
+    const sets = []; const vals = [];
+    if (b.lost !== undefined) { vals.push(!!b.lost); sets.push(`lost = $${vals.length}`); if (b.lost) { sets.push('paid = FALSE'); } }
+    if (b.owner !== undefined) { vals.push((b.owner || '').toString().trim() || null); sets.push(`owner = $${vals.length}`); }
+    if (b.paid !== undefined) { vals.push(!!b.paid); sets.push(`paid = $${vals.length}`); }
+    if (!sets.length) return res.json({ success: true });
+    vals.push(parseInt(req.params.id));
+    await pool.query(`UPDATE vehicle_receipts SET ${sets.join(', ')} WHERE id = $${vals.length}`, vals);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.patch('/stock-receipt/:id', requireAdmin, async (req, res) => {
   try {
     const { pool } = require('../services/db');
@@ -1779,27 +1798,38 @@ router.get('/stock-finance', requireAdmin, async (req, res) => {
               buyer_phone, balance_due_date,
               COALESCE((SELECT SUM(amount) FROM vehicle_costs WHERE vehicle_id = p.id), 0) AS total_costs,
               COALESCE((SELECT SUM(amount) FROM vehicle_receipts WHERE vehicle_id = p.id AND paid = TRUE), 0) AS total_received,
-              COALESCE((SELECT SUM(amount) FROM vehicle_receipts WHERE vehicle_id = p.id AND paid = FALSE), 0) AS total_scheduled
+              COALESCE((SELECT SUM(amount) FROM vehicle_receipts WHERE vehicle_id = p.id AND paid = FALSE AND COALESCE(lost,FALSE) = FALSE), 0) AS total_scheduled,
+              COALESCE((SELECT SUM(amount) FROM vehicle_receipts WHERE vehicle_id = p.id AND COALESCE(lost,FALSE) = TRUE), 0) AS total_lost,
+              (SELECT MIN(received_date) FROM vehicle_receipts WHERE vehicle_id = p.id AND paid = FALSE AND COALESCE(lost,FALSE) = FALSE) AS next_due
          FROM purchases p
         WHERE sale_price IS NOT NULL
         ORDER BY sold_date DESC NULLS LAST, id DESC`
     );
     const today = new Date(); today.setHours(0,0,0,0);
     const todayIso = today.toISOString().split('T')[0];
-    let revenue = 0, realizedProfit = 0, receivableOpen = 0, receivableOverdue = 0, cashReturned = 0;
+    let revenue = 0, realizedProfit = 0, receivableOpen = 0, receivableOverdue = 0, cashReturned = 0, totalLost = 0, lossTotal = 0;
     const receivables = [];
+    const losses = [];
     sales.rows.forEach(r => {
       const sp = parseFloat(r.sale_price) || 0;
       const cost = parseFloat(r.price) || 0;
       const costs = parseFloat(r.total_costs) || 0;
       const received = parseFloat(r.total_received) || 0;
-      const remaining = Math.max(0, sp - received);
+      const lost = parseFloat(r.total_lost) || 0;
+      const remaining = Math.max(0, sp - received - lost);
+      const profit = sp - cost - costs - lost;
       revenue += sp;
       cashReturned += received; // dinheiro que ja voltou pro caixa (recebido das vendas)
-      realizedProfit += (sp - cost - costs);
+      realizedProfit += profit;
+      totalLost += lost;
+      if (profit < 0) {
+        lossTotal += profit;
+        losses.push({ vehicleId: r.id, vehicle: `${r.brand} ${r.model}${r.year ? ' ' + r.year : ''}`, buyer: r.buyer_name,
+          price: cost, costs, salePrice: sp, lost, profit, soldDate: r.sold_date });
+      }
       if (remaining > 0) {
         receivableOpen += remaining;
-        const due = r.balance_due_date;
+        const due = r.next_due || r.balance_due_date;
         const isOverdue = due && new Date(due) < today;
         if (isOverdue) receivableOverdue += remaining;
         receivables.push({
@@ -1827,6 +1857,20 @@ router.get('/stock-finance', requireAdmin, async (req, res) => {
          AND (p.status IS NULL OR p.status <> 'aguardando_aprovacao_admin')
     `);
     const investedInStock = (parseFloat(invRes.rows[0].buy_total) || 0) + (parseFloat(invRes.rows[0].costs_total) || 0);
+
+    // Parcelas em aberto (e as dadas como perda), uma linha por parcela.
+    const instRes = await pool.query(`
+      SELECT r.id, r.vehicle_id, r.amount, r.received_date, r.notes, r.owner, COALESCE(r.lost,FALSE) AS lost,
+             p.brand, p.model, p.year, p.buyer_name, p.buyer_phone
+        FROM vehicle_receipts r JOIN purchases p ON p.id = r.vehicle_id
+       WHERE r.paid = FALSE OR COALESCE(r.lost,FALSE) = TRUE
+       ORDER BY COALESCE(r.lost,FALSE), r.received_date, r.id`);
+    const byOwner = {};
+    instRes.rows.forEach(i => {
+      if (i.lost) return;
+      const who = (i.owner || '').trim() || 'Negócio';
+      byOwner[who] = +((byOwner[who] || 0) + (parseFloat(i.amount) || 0)).toFixed(2);
+    });
     const vehiclesInStock = parseInt(invRes.rows[0].n) || 0;
 
     res.json({
@@ -1840,7 +1884,17 @@ router.get('/stock-finance', requireAdmin, async (req, res) => {
         investedInStock,    // ainda investido (parado no estoque nao vendido)
         vehiclesInStock,
         sales: sales.rows.length,
-        receivables
+        receivables,
+        totalLost,          // parcelas dadas como perda (calote)
+        lossTotal,          // soma dos lucros negativos (prejuízos)
+        losses,
+        installments: instRes.rows.map(i => ({
+          id: i.id, vehicleId: i.vehicle_id, vehicle: `${i.brand} ${i.model}${i.year ? ' ' + i.year : ''}`,
+          buyer: i.buyer_name, phone: i.buyer_phone, amount: parseFloat(i.amount) || 0,
+          dueDate: i.received_date, notes: i.notes, owner: i.owner, lost: !!i.lost,
+          overdue: !i.lost && i.received_date && new Date(i.received_date) < today
+        })),
+        byOwner
       }
     });
   } catch (err) {

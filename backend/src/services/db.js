@@ -63,6 +63,10 @@ async function initDB() {
   // Parcelamento: paid=false = parcela AGENDADA (recebe no futuro), true = ja recebida.
   // Default true pra nao quebrar registros antigos (todos contam como recebidos).
   await pool.query(`ALTER TABLE vehicle_receipts ADD COLUMN IF NOT EXISTS paid BOOLEAN DEFAULT TRUE`).catch(() => {});
+  // Parcela dada como perda (calote): sai do 'a receber' e desconta do lucro realizado.
+  await pool.query(`ALTER TABLE vehicle_receipts ADD COLUMN IF NOT EXISTS lost BOOLEAN DEFAULT FALSE`).catch(() => {});
+  // De quem é o dinheiro dessa parcela (vazio = do negócio; ex.: 'Lucas' = volta pro sócio).
+  await pool.query(`ALTER TABLE vehicle_receipts ADD COLUMN IF NOT EXISTS owner VARCHAR(60)`).catch(() => {});
   // Tabela de custos por veículo (já existia no banco mas formalizamos aqui).
   // attachment_* guardam o comprovante (PDF/imagem) anexado ao custo — útil pra
   // auditoria e pra mostrar o original que originou aquela despesa.
