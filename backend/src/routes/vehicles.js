@@ -4046,6 +4046,39 @@ function invalidateVehiclesCache() {
   }
 }
 
+// ===== SANGRIA DE CUSTOS =====
+// Os custos dos carros são pagos por uma pessoa só; a sangria registra o que já foi
+// tirado do caixa pra devolver esses custos. Fica em partner_ledger com partner = '__custos'.
+router.get('/cost-sangria', requireAdmin, async (req, res) => {
+  try {
+    const { pool } = require('../services/db');
+    const c = await pool.query(`SELECT COALESCE(SUM(amount),0) AS t FROM vehicle_costs`);
+    const l = await pool.query(`SELECT * FROM partner_ledger WHERE partner = '__custos' ORDER BY entry_date DESC, id DESC`);
+    const custos = parseFloat(c.rows[0].t) || 0;
+    const sangrado = l.rows.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0);
+    res.json({ success: true, data: { custos, sangrado, saldo: custos - sangrado, entries: l.rows } });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+router.post('/cost-sangria', requireAdmin, async (req, res) => {
+  try {
+    const { pool } = require('../services/db');
+    const { amount, description, entryDate } = req.body || {};
+    const v = parseFloat(amount);
+    if (!v || v <= 0) return res.status(400).json({ success: false, error: 'valor (>0) é obrigatório' });
+    const r = await pool.query(
+      `INSERT INTO partner_ledger (partner, kind, amount, description, entry_date) VALUES ('__custos','sangria',$1,$2,$3) RETURNING id`,
+      [v, description || 'Sangria de custos', entryDate || new Date().toISOString().split('T')[0]]);
+    res.json({ success: true, id: r.rows[0].id });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+router.delete('/cost-sangria/:id', requireAdmin, async (req, res) => {
+  try {
+    const { pool } = require('../services/db');
+    await pool.query(`DELETE FROM partner_ledger WHERE id = $1 AND partner = '__custos'`, [parseInt(req.params.id)]);
+    res.json({ success: true });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+
 // ===== CONTA DO SÓCIO (amortização) =====
 // credito = dinheiro que o sócio colocou; abatimento = o que já voltou pra ele;
 // fechamento = valor fechado como saldo dele (sai do caixa da loja).
