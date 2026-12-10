@@ -205,6 +205,19 @@ async function initDB() {
   // Responsavel pelo dinheiro (ex: Lucas = investimento, Wasley = despesas),
   // pra o Caixa mostrar o saldo separado de cada um.
   await pool.query(`ALTER TABLE cash_movements ADD COLUMN IF NOT EXISTS responsible VARCHAR(60)`).catch(() => {});
+  // Conta do sócio (amortização): o que o sócio colocou no negócio (credito),
+  // o que já voltou pra ele (abatimento) e o que foi fechado como saldo dele (fechamento).
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS partner_ledger (
+      id SERIAL PRIMARY KEY,
+      partner VARCHAR(60) NOT NULL,
+      kind VARCHAR(20) NOT NULL,
+      amount NUMERIC(14,2) NOT NULL,
+      description TEXT,
+      entry_date DATE DEFAULT CURRENT_DATE,
+      vehicle_id INTEGER,
+      created_at TIMESTAMP DEFAULT NOW()
+    )`).catch(() => {});
   // Semeia 3 socios iguais na 1a vez (o dono edita depois).
   const pc = await pool.query('SELECT COUNT(*)::int AS n FROM partners');
   if (pc.rows[0].n === 0) {

@@ -4046,6 +4046,54 @@ function invalidateVehiclesCache() {
   }
 }
 
+// ===== CONTA DO SÓCIO (amortização) =====
+// credito = dinheiro que o sócio colocou; abatimento = o que já voltou pra ele;
+// fechamento = valor fechado como saldo dele (sai do caixa da loja).
+// Parcelas de cliente marcadas com owner = sócio e já recebidas contam como abatimento
+// automático; as em aberto aparecem como "previsto".
+router.get('/partner-ledger', requireAdmin, async (req, res) => {
+  try {
+    const { pool } = require('../services/db');
+    const partner = (req.query.partner || 'Lucas').toString();
+    const man = await pool.query(
+      `SELECT l.*, TRIM(COALESCE(p.brand,'')||' '||COALESCE(p.model,'')) AS vehicle_name
+         FROM partner_ledger l LEFT JOIN purchases p ON p.id = l.vehicle_id
+        WHERE LOWER(l.partner) = LOWER($1) ORDER BY l.entry_date, l.id`, [partner]);
+    const rec = await pool.query(
+      `SELECT r.id, r.amount, r.received_date, r.notes, r.paid, TRIM(COALESCE(p.brand,'')||' '||COALESCE(p.model,'')) AS vehicle_name
+         FROM vehicle_receipts r JOIN purchases p ON p.id = r.vehicle_id
+        WHERE LOWER(COALESCE(r.owner,'')) = LOWER($1) AND COALESCE(r.lost,FALSE) = FALSE
+        ORDER BY r.received_date, r.id`, [partner]);
+    let credito = 0, abatimento = 0, fechamento = 0, recebidas = 0, previsto = 0;
+    man.rows.forEach(m => { const v = parseFloat(m.amount) || 0;
+      if (m.kind === 'credito') credito += v; else if (m.kind === 'fechamento') fechamento += v; else abatimento += v; });
+    rec.rows.forEach(r => { const v = parseFloat(r.amount) || 0; if (r.paid) recebidas += v; else previsto += v; });
+    const saldo = credito - abatimento - recebidas - fechamento;
+    res.json({ success: true, data: { partner, credito, abatimento, recebidas, fechamento, saldo, previsto,
+      saldoDepoisParcelas: saldo - previsto, entries: man.rows, receipts: rec.rows } });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+router.post('/partner-ledger', requireAdmin, async (req, res) => {
+  try {
+    const { pool } = require('../services/db');
+    const { partner, kind, amount, description, entryDate, vehicleId } = req.body || {};
+    if (!['credito','abatimento','fechamento'].includes(kind)) return res.status(400).json({ success: false, error: 'kind inválido' });
+    const v = parseFloat(amount);
+    if (!v || v <= 0) return res.status(400).json({ success: false, error: 'valor (>0) é obrigatório' });
+    const r = await pool.query(
+      `INSERT INTO partner_ledger (partner, kind, amount, description, entry_date, vehicle_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [(partner || 'Lucas').toString().trim(), kind, v, description || null, entryDate || new Date().toISOString().split('T')[0], vehicleId ? parseInt(vehicleId) : null]);
+    res.json({ success: true, id: r.rows[0].id });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+router.delete('/partner-ledger/:id', requireAdmin, async (req, res) => {
+  try {
+    const { pool } = require('../services/db');
+    await pool.query('DELETE FROM partner_ledger WHERE id = $1', [parseInt(req.params.id)]);
+    res.json({ success: true });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+
 module.exports = router;
 module.exports.invalidateVehiclesCache = invalidateVehiclesCache;
 

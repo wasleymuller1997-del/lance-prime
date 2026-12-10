@@ -604,6 +604,7 @@
             <a href="#" onclick="show('finance',this)"><i class="fas fa-wallet"></i> Financeiro</a>
             <a href="#" onclick="show('caixa',this)"><i class="fas fa-cash-register"></i> Caixa</a>
             <a href="#" onclick="show('receber',this)"><i class="fas fa-hand-holding-dollar"></i> A receber</a>
+            <a href="#" onclick="show('socio',this)"><i class="fas fa-user-tie"></i> Conta do Lucas</a>
 
             <div class="nav-section">Operações</div>
             <a href="#" onclick="show('stock',this)"><i class="fas fa-warehouse"></i> Meu Estoque</a>
@@ -925,6 +926,31 @@
             <div class="table-wrap">
                 <div class="table-header"><h3>Contas a receber</h3></div>
                 <table><thead><tr><th>Veículo</th><th>Comprador</th><th>Saldo</th><th>Vence em</th><th>Status</th><th></th></tr></thead><tbody id="fin-receivables-body"><tr><td colspan="6" style="text-align:center;color:#8892b0;padding:40px">Carregando...</td></tr></tbody></table>
+            </div>
+        </div>
+        <!-- CONTA DO SÓCIO (amortização) -->
+        <div class="section" id="s-socio">
+            <div class="header"><h1>🤝 Conta do Lucas</h1><div class="header-subtitle">Amortização: o que ele colocou no negócio, o que já voltou e quanto falta. Fechou um valor pra ele? Lance como "Fechamento".</div></div>
+            <div class="cards">
+                <div class="card"><div class="card-icon purple"><i class="fas fa-arrow-down"></i></div><div class="card-value" id="sc-cred" style="color:#a29bfe">R$ 0</div><div class="card-label">Colocou no negócio</div></div>
+                <div class="card"><div class="card-icon green"><i class="fas fa-arrow-up"></i></div><div class="card-value green-text" id="sc-back">R$ 0</div><div class="card-label">Já voltou pra ele</div></div>
+                <div class="card"><div class="card-icon cyan"><i class="fas fa-scale-balanced"></i></div><div class="card-value" id="sc-saldo" style="color:#00cec9">R$ 0</div><div class="card-label">Saldo a receber hoje</div></div>
+                <div class="card"><div class="card-icon orange"><i class="fas fa-calendar"></i></div><div class="card-value" id="sc-prev" style="color:#fdcb6e">R$ 0</div><div class="card-label">Parcelas de cliente que vão pra ele</div></div>
+                <div class="card"><div class="card-icon purple"><i class="fas fa-flag-checkered"></i></div><div class="card-value" id="sc-depois">R$ 0</div><div class="card-label">Falta depois dessas parcelas</div></div>
+            </div>
+            <div class="table-wrap" style="margin-bottom:20px">
+                <div class="table-header"><h3>Novo lançamento</h3></div>
+                <div style="padding:16px;display:grid;grid-template-columns:1.2fr 1fr 2fr 1fr auto;gap:10px;align-items:end">
+                    <div><label style="font-size:0.75rem;color:#8892b0">Tipo</label><select id="sc-kind" style="background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.1);color:#fff;padding:10px;border-radius:8px;width:100%"><option value="credito">Colocou no negócio (+)</option><option value="abatimento">Voltou pra ele (−)</option><option value="fechamento">Fechamento / saldo dele (−)</option></select></div>
+                    <div><label style="font-size:0.75rem;color:#8892b0">Valor</label><input id="sc-amount" type="text" inputmode="numeric" placeholder="R$ 0" oninput="maskMoneyInput(this)" style="background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.1);color:#fff;padding:10px;border-radius:8px;width:100%"></div>
+                    <div><label style="font-size:0.75rem;color:#8892b0">Descrição</label><input id="sc-desc" type="text" placeholder="Ex: Gol pelo valor de venda / Custos da operação" style="background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.1);color:#fff;padding:10px;border-radius:8px;width:100%"></div>
+                    <div><label style="font-size:0.75rem;color:#8892b0">Data</label><input id="sc-date" type="date" style="background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.1);color:#fff;padding:10px;border-radius:8px;width:100%"></div>
+                    <button onclick="scAdd()" style="background:#6c5ce7;color:#fff;border:none;padding:11px 16px;border-radius:8px;cursor:pointer;font-weight:600">Lançar</button>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <div class="table-header"><h3>Extrato</h3></div>
+                <table><thead><tr><th>Data</th><th>Lançamento</th><th>Valor</th><th>Saldo</th><th></th></tr></thead><tbody id="sc-list"><tr><td colspan="5" style="text-align:center;color:#8892b0;padding:30px">Carregando...</td></tr></tbody></table>
             </div>
         </div>
         <!-- A RECEBER + PREJUÍZOS -->
@@ -1471,6 +1497,7 @@ function show(name, el) {
     if(name==='finance') loadFinance();
     if(name==='caixa') loadCashMovements();
     if(name==='receber') loadReceber();
+    if(name==='socio') loadSocio();
     if(name==='closing') loadClosing();
     if(name==='settings') { loadDealersAccounts(); loadPaymentSettings(); loadEmailStatus(); loadDealersIntStatus(); }
     if(name==='marketing') mkInit();
@@ -3666,6 +3693,50 @@ async function saveEditReceipt(receiptId, vehicleId) {
 }
 
 // ===== Página Financeiro =====
+// ===== CONTA DO SÓCIO =====
+async function loadSocio() {
+    var el = document.getElementById('sc-list');
+    var dEl = document.getElementById('sc-date'); if (dEl && !dEl.value) dEl.value = new Date().toISOString().split('T')[0];
+    try {
+        var j = await fetch('/api/partner-ledger?partner=Lucas').then(function(r){ return r.json(); });
+        if (!j.success) throw new Error(j.error || 'Falha');
+        var d = j.data, set = function(id, v){ var e = document.getElementById(id); if (e) e.textContent = v; };
+        set('sc-cred', fmt(d.credito)); set('sc-back', fmt(d.abatimento + d.recebidas + d.fechamento));
+        set('sc-saldo', fmt(d.saldo)); set('sc-prev', fmt(d.previsto)); set('sc-depois', fmt(d.saldoDepoisParcelas));
+        var rows = [];
+        d.entries.forEach(function(m){ rows.push({ date: m.entry_date, id: m.id, kind: m.kind, amount: parseFloat(m.amount), desc: (m.description || '') + (m.vehicle_name ? ' · ' + m.vehicle_name : '') }); });
+        d.receipts.filter(function(r){ return r.paid; }).forEach(function(r){ rows.push({ date: r.received_date, kind: 'parcela', amount: parseFloat(r.amount), desc: 'Parcela recebida · ' + r.vehicle_name + ' · ' + (r.notes || '') }); });
+        rows.sort(function(a, b){ return String(a.date).localeCompare(String(b.date)); });
+        var saldo = 0, lbl = { credito: 'Colocou', abatimento: 'Voltou', fechamento: 'Fechamento', parcela: 'Voltou' };
+        var html = rows.map(function(r){
+            var sinal = r.kind === 'credito' ? 1 : -1; saldo += sinal * r.amount;
+            return '<tr><td style="white-space:nowrap">' + formatDateBr(r.date) + '</td>' +
+                '<td><span style="font-size:0.7rem;font-weight:700;padding:2px 7px;border-radius:5px;margin-right:6px;background:' + (sinal > 0 ? 'rgba(108,92,231,0.2);color:#a29bfe' : 'rgba(0,184,148,0.15);color:#00b894') + '">' + lbl[r.kind] + '</span>' + r.desc + '</td>' +
+                '<td style="font-weight:700;color:' + (sinal > 0 ? '#a29bfe' : '#00b894') + '">' + (sinal > 0 ? '+ ' : '− ') + fmt(r.amount) + '</td>' +
+                '<td style="color:#00cec9">' + fmt(saldo) + '</td>' +
+                '<td>' + (r.id ? '<button onclick="scDel(' + r.id + ')" title="Excluir" style="background:none;border:none;color:#ff7675;cursor:pointer"><i class="fas fa-trash"></i></button>' : '') + '</td></tr>';
+        }).join('');
+        var prev = d.receipts.filter(function(r){ return !r.paid; });
+        if (prev.length) html += '<tr><td colspan="5" style="color:#8892b0;font-size:0.8rem;padding:14px">Ainda vão entrar pra ele: ' + prev.length + ' parcelas de cliente (' + fmt(d.previsto) + '). Ao marcar "Recebi" na aba A receber, elas abatem daqui sozinhas.</td></tr>';
+        el.innerHTML = html || '<tr><td colspan="5" style="text-align:center;color:#8892b0;padding:30px">Nenhum lançamento.</td></tr>';
+    } catch(e) { el.innerHTML = '<tr><td colspan="5" style="color:#ff7675;padding:30px">Erro: ' + e.message + '</td></tr>'; }
+}
+async function scAdd() {
+    var raw = (document.getElementById('sc-amount').value || '').replace(/[^\d,]/g, '').replace(',', '.');
+    var v = parseFloat(raw); if (!v) { alert('Informe o valor.'); return; }
+    var body = { partner: 'Lucas', kind: document.getElementById('sc-kind').value, amount: v,
+        description: document.getElementById('sc-desc').value, entryDate: document.getElementById('sc-date').value };
+    var j = await fetch('/api/partner-ledger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function(r){ return r.json(); });
+    if (!j.success) { alert(j.error || 'Erro'); return; }
+    document.getElementById('sc-amount').value = ''; document.getElementById('sc-desc').value = '';
+    loadSocio();
+}
+async function scDel(id) {
+    if (!confirm('Excluir esse lançamento da conta do Lucas?')) return;
+    await fetch('/api/partner-ledger/' + id, { method: 'DELETE' });
+    loadSocio();
+}
+
 // ===== A RECEBER + PREJUÍZOS =====
 async function loadReceber() {
     var carsEl = document.getElementById('rc-cars'), instEl = document.getElementById('rc-inst'), lossEl = document.getElementById('rc-losses');
