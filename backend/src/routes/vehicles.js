@@ -1955,7 +1955,8 @@ router.get('/closing/preview', requireAdmin, async (req, res) => {
     if (end) { params.push(end); where += ` AND p.sold_date <= $${params.length}`; }
     const r = await pool.query(`
       SELECT p.id, p.brand, p.model, p.year, p.price, p.sale_price, p.sold_date,
-             COALESCE((SELECT SUM(amount) FROM vehicle_costs WHERE vehicle_id = p.id),0) AS costs
+             COALESCE((SELECT SUM(amount) FROM vehicle_costs WHERE vehicle_id = p.id),0)
+               + COALESCE((SELECT SUM(amount) FROM vehicle_receipts WHERE vehicle_id = p.id AND COALESCE(lost,FALSE) = TRUE),0) AS costs
         FROM purchases p ${where}
        ORDER BY p.sold_date DESC NULLS LAST, p.id DESC`, params);
     let grossProfit = 0, totalBuy = 0, totalCost = 0, totalSale = 0;
@@ -1980,7 +1981,7 @@ router.post('/closing', requireAdmin, async (req, res) => {
     const expenses = parseFloat(b.expenses) || 0;
     // Recalcula o lucro no servidor (nao confia no cliente) — so dos carros ainda abertos.
     const r = await pool.query(`
-      SELECT p.id, p.price, p.sale_price, COALESCE((SELECT SUM(amount) FROM vehicle_costs WHERE vehicle_id=p.id),0) AS costs
+      SELECT p.id, p.price, p.sale_price, COALESCE((SELECT SUM(amount) FROM vehicle_costs WHERE vehicle_id=p.id),0) + COALESCE((SELECT SUM(amount) FROM vehicle_receipts WHERE vehicle_id=p.id AND COALESCE(lost,FALSE)=TRUE),0) AS costs
         FROM purchases p WHERE p.id = ANY($1) AND p.sale_price IS NOT NULL AND p.closing_id IS NULL`, [carIds]);
     if (!r.rows.length) return res.status(400).json({ success: false, error: 'Carros já fechados ou não vendidos.' });
     let gross = 0, totalBuy = 0, totalCost = 0, totalSale = 0;
